@@ -59,6 +59,26 @@ type Strategy struct {
 	AutoPromote bool `json:"autoPromote,omitempty"`
 	// Canary steps; default is 20% -> manual pause -> 50% -> 60s -> 100%.
 	Steps []CanaryStep `json:"steps,omitempty"`
+	// TrafficRouting makes canary weights exact by shifting traffic at the
+	// ingress/mesh layer. Without it, weights are approximated by pod counts.
+	TrafficRouting *TrafficRouting `json:"trafficRouting,omitempty"`
+}
+
+type TrafficProvider string
+
+const (
+	TrafficNginx TrafficProvider = "nginx"
+	TrafficIstio TrafficProvider = "istio"
+)
+
+// TrafficRouting: nginx uses the app Ingress (spec.ingress is required);
+// istio uses a VirtualService named after the app, created by the operator.
+type TrafficRouting struct {
+	Provider TrafficProvider `json:"provider"`
+	// Istio only: gateways to bind (e.g. istio-system/public) and extra hosts.
+	// With no gateways the VirtualService applies to mesh traffic only.
+	Gateways []string `json:"gateways,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
 }
 
 // CanaryStep sets exactly one of SetWeight or Pause.

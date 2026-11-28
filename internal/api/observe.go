@@ -213,12 +213,12 @@ func (s *Server) podExec(c *gin.Context) {
 		return // upgrader already wrote the response
 	}
 	defer conn.Close()
-	user := claimsFrom(c).Username
-	s.log.Info("terminal open", "project", p.Name, "app", a.Name, "env", e.Name,
-		"pod", pod.Name, "container", container, "user", user)
+	target := "project:" + p.Name + " app:" + a.Name + " env:" + e.Name + " pod:" + pod.Name
+	s.audit(c, "terminal.open", target, gin.H{"container": container}, http.StatusSwitchingProtocols)
 	started := time.Now()
 	defer func() {
-		s.log.Info("terminal close", "pod", pod.Name, "user", user, "duration", time.Since(started).Round(time.Second))
+		s.audit(c, "terminal.close", target, gin.H{"container": container,
+			"durationSeconds": int(time.Since(started).Seconds())}, 0)
 	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -270,4 +270,34 @@ func (s *Server) podExec(c *gin.Context) {
 	_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
 		time.Now().Add(time.Second))
 	out.mu.Unlock()
+}
+
+// appMetrics proxies a whitelisted Prometheus range query for the app's pods.
+// ?metric=cpu|memory|restarts&range=1h (max 7d).
+func (s *Server) appMetrics(c *gin.Context) {
+	_, a, e, ok := s.appEnv(c)
+	if !ok {
+		return
+	}
+	cl, err := s.store.GetCluster(c, e.ClusterID)
+	if s.storeErr(c, err) {
+		return
+	}
+	if cl.PrometheusURL == "" {
+		abort(c, http.StatusNotFound, "no Prometheus URL configured for this cluster")
+		return
+	}
+	rng, err := time.ParseDuration(c.DefaultQuery("range", "1h"))
+	if err != nil || rng < 5*time.Minute || rng > 7*24*time.Hour {
+		abort(c, http.StatusBadRequest, "range must be between 5m and 168h")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c, 25*time.Second)
+	defer cancel()
+	series, err := observe.QueryRange(ctx, cl.PrometheusURL, c.DefaultQuery("metric", "cpu"), e.Namespace, a.Name, rng)
+	if err != nil {
+		abort(c, http.StatusBadGateway, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, series)
 }

@@ -23,16 +23,21 @@ import (
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=*
 
 // +kubebuilder:rbac:groups=argoproj.io,resources=rollouts,verbs=*
+// +kubebuilder:rbac:groups=networking.istio.io,resources=virtualservices,verbs=*
 
 type Reconciler struct {
 	client.Client
 	// Rollouts is true when the Argo Rollouts CRD is installed in the cluster.
 	Rollouts bool
+	// Istio is true when the VirtualService CRD is installed.
+	Istio bool
 }
 
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	_, err := mgr.GetRESTMapper().RESTMapping(RolloutGVK.GroupKind(), RolloutGVK.Version)
 	r.Rollouts = err == nil
+	_, err = mgr.GetRESTMapper().RESTMapping(VirtualServiceGVK.GroupKind(), VirtualServiceGVK.Version)
+	r.Istio = err == nil
 	b := ctrl.NewControllerManagedBy(mgr).
 		For(&v1.Application{}).
 		Owns(&appsv1.Deployment{}).
@@ -75,6 +80,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	if err := r.ensure(ctx, &app, preview, wantPreview, func() { MutateService(preview, &app) }); err != nil {
 		return ctrl.Result{}, err
 	}
+	tr := trafficRouting(&app)
+	canarySvc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: CanaryName(&app), Namespace: app.Namespace}}
+	if err := r.ensure(ctx, &app, canarySvc, wantSvc && progressive && tr != nil, func() { MutateService(canarySvc, &app) }); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.ensureVirtualService(ctx, &app, wantSvc && progressive && tr != nil && tr.Provider == v1.TrafficIstio); err != nil {
+		return ctrl.Result{}, err
+	}
 	ing := &netv1.Ingress{ObjectMeta: meta}
 	wantIng := wantSvc && app.Spec.Ingress != nil && app.Spec.Ingress.Host != ""
 	if err := r.ensure(ctx, &app, ing, wantIng, func() { MutateIngress(ing, &app) }); err != nil {
@@ -115,6 +128,30 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	lg.V(1).Info("reconciled", "phase", st.Phase, "release", st.Release)
 	return ctrl.Result{}, r.setStatus(ctx, &app, st)
+}
+
+// ensureVirtualService creates the Istio VirtualService once; Argo rewrites
+// its route weights during a rollout, so an existing one is left untouched.
+func (r *Reconciler) ensureVirtualService(ctx context.Context, app *v1.Application, want bool) error {
+	if !r.Istio {
+		if want {
+			return errors.New("istio traffic routing requested but the VirtualService CRD is not installed")
+		}
+		return nil
+	}
+	vs := NewVirtualService(app)
+	if !want {
+		return r.ensure(ctx, app, vs, false, nil)
+	}
+	live := vs.DeepCopy()
+	err := r.Get(ctx, client.ObjectKeyFromObject(vs), live)
+	if err == nil || !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err := controllerutil.SetControllerReference(app, vs, r.Scheme()); err != nil {
+		return err
+	}
+	return client.IgnoreAlreadyExists(r.Create(ctx, vs))
 }
 
 // ensure creates/updates obj when want, otherwise deletes it if we own it.

@@ -1,13 +1,17 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import AppLayout from '@/components/app-layout'
-import AppDetailPage from '@/pages/app-detail'
 import { Toaster } from '@/components/ui/sonner'
 import { AuthProvider } from '@/lib/auth'
-import ClustersPage from '@/pages/clusters'
-import IntegrationsPage from '@/pages/integrations'
 import LoginPage from '@/pages/login'
-import ProjectDetailPage from '@/pages/project-detail'
-import ProjectsPage from '@/pages/projects'
+
+// Route-level code splitting: each page (and its heavy deps like xterm, charts) loads on demand.
+const ProjectsPage = lazy(() => import('@/pages/projects'))
+const ProjectDetailPage = lazy(() => import('@/pages/project-detail'))
+const AppDetailPage = lazy(() => import('@/pages/app-detail'))
+const ClustersPage = lazy(() => import('@/pages/clusters'))
+const IntegrationsPage = lazy(() => import('@/pages/integrations'))
+const AuditPage = lazy(() => import('@/pages/audit'))
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -18,23 +22,28 @@ function Placeholder({ title }: { title: string }) {
   )
 }
 
+const fallback = <div className="text-sm text-muted-foreground">加载中…</div>
+
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route element={<AppLayout />}>
-            <Route index element={<Placeholder title="概览" />} />
-            <Route path="projects" element={<ProjectsPage />} />
-            <Route path="projects/:project" element={<ProjectDetailPage />} />
-            <Route path="projects/:project/apps/:app" element={<AppDetailPage />} />
-            <Route path="builds" element={<Placeholder title="构建" />} />
-            <Route path="releases" element={<Placeholder title="发布" />} />
-            <Route path="clusters" element={<ClustersPage />} />
-            <Route path="integrations" element={<IntegrationsPage />} />
-          </Route>
-        </Routes>
+        <Suspense fallback={fallback}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route element={<AppLayout />}>
+              <Route index element={<Placeholder title="概览" />} />
+              <Route path="projects" element={<ProjectsPage />} />
+              <Route path="projects/:project" element={<ProjectDetailPage />} />
+              <Route path="projects/:project/apps/:app" element={<AppDetailPage />} />
+              <Route path="builds" element={<Placeholder title="构建" />} />
+              <Route path="releases" element={<Placeholder title="发布" />} />
+              <Route path="clusters" element={<ClustersPage />} />
+              <Route path="integrations" element={<IntegrationsPage />} />
+              <Route path="audit" element={<AuditPage />} />
+            </Route>
+          </Routes>
+        </Suspense>
       </BrowserRouter>
       <Toaster />
     </AuthProvider>

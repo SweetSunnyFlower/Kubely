@@ -17,11 +17,16 @@ import (
 	"github.com/kubely/kubely/internal/auth"
 	"github.com/kubely/kubely/internal/config"
 	"github.com/kubely/kubely/internal/secret"
+	"github.com/kubely/kubely/internal/sso"
 	"github.com/kubely/kubely/internal/store"
 
 	// Register providers.
 	_ "github.com/kubely/kubely/internal/provider/git/github"
+	_ "github.com/kubely/kubely/internal/provider/git/gitea"
+	_ "github.com/kubely/kubely/internal/provider/git/gitlab"
+	_ "github.com/kubely/kubely/internal/provider/registry/ecr"
 	_ "github.com/kubely/kubely/internal/provider/registry/harbor"
+	_ "github.com/kubely/kubely/internal/provider/registry/registryv2"
 )
 
 func main() {
@@ -59,6 +64,23 @@ func run(log *slog.Logger) error {
 	}
 
 	apiSrv := api.New(st, auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL), box, cfg.Build, log)
+	ssoCfg := api.SSO{ManageAdmin: cfg.SSOManageAdmin}
+	if cfg.OIDC.Enabled() {
+		if ssoCfg.OIDC, err = sso.NewOIDC(ctx, cfg.OIDC); err != nil {
+			log.Error("oidc", "err", err)
+			os.Exit(1)
+		}
+		log.Info("oidc sign-in enabled", "issuer", cfg.OIDC.Issuer)
+	}
+	if cfg.LDAP.Enabled() {
+		if ssoCfg.LDAP, err = sso.NewLDAP(cfg.LDAP); err != nil {
+			log.Error("ldap", "err", err)
+			os.Exit(1)
+		}
+		log.Info("ldap sign-in enabled", "url", cfg.LDAP.URL)
+	}
+	apiSrv.SetSSO(ssoCfg)
+	apiSrv.ServeWeb(cfg.WebDir)
 	go apiSrv.WatchBuilds(ctx)
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

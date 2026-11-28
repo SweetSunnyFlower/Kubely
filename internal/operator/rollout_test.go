@@ -97,3 +97,40 @@ func TestStatusFromRollout(t *testing.T) {
 		t.Fatalf("aborted phase = %s", st.Phase)
 	}
 }
+
+func TestCanaryTrafficRouting(t *testing.T) {
+	app := progressiveApp(v1.StrategyCanary)
+	app.Spec.Strategy.TrafficRouting = &v1.TrafficRouting{Provider: v1.TrafficNginx}
+	ro := NewRollout("web", "prod")
+	if err := MutateRollout(ro, app); err == nil {
+		t.Fatal("nginx without ingress should fail")
+	}
+	app.Spec.Ingress = &v1.IngressSpec{Host: "web.example.com"}
+	if err := MutateRollout(ro, app); err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := unstructured.NestedMap(ro.Object, "spec", "strategy", "canary")
+	if c["stableService"] != "web" || c["canaryService"] != "web-canary" {
+		t.Fatalf("canary = %v", c)
+	}
+	if ing, _, _ := unstructured.NestedString(c, "trafficRouting", "nginx", "stableIngress"); ing != "web" {
+		t.Fatalf("stableIngress = %q", ing)
+	}
+
+	app.Spec.Strategy.TrafficRouting = &v1.TrafficRouting{Provider: v1.TrafficIstio, Gateways: []string{"istio-system/public"}}
+	if err := MutateRollout(ro, app); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, _ := unstructured.NestedString(ro.Object, "spec", "strategy", "canary", "trafficRouting", "istio", "virtualService", "name"); n != "web" {
+		t.Fatalf("vs name = %q", n)
+	}
+	vs := NewVirtualService(app)
+	gw, _, _ := unstructured.NestedStringSlice(vs.Object, "spec", "gateways")
+	if len(gw) != 2 || gw[1] != "mesh" {
+		t.Fatalf("gateways = %v", gw)
+	}
+	routes, _, _ := unstructured.NestedSlice(vs.Object, "spec", "http")
+	if routes[0].(map[string]any)["name"] != "primary" {
+		t.Fatalf("http = %v", routes)
+	}
+}

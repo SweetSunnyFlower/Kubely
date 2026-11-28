@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { AuditTable } from '@/pages/audit'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { confirmDelete, Field, FormDialog, PageHeader } from '@/components/page'
 import {
@@ -243,10 +244,12 @@ export default function ProjectDetailPage() {
           <TabsTrigger value="apps">应用</TabsTrigger>
           <TabsTrigger value="envs">环境</TabsTrigger>
           <TabsTrigger value="members">成员</TabsTrigger>
+          {can('owner') && <TabsTrigger value="audit">审计</TabsTrigger>}
         </TabsList>
         <TabsContent value="apps"><AppsTab base={base} project={project} can={can} /></TabsContent>
         <TabsContent value="envs"><EnvsTab base={base} can={can} /></TabsContent>
         <TabsContent value="members"><MembersTab base={base} can={can} /></TabsContent>
+        {can('owner') && <TabsContent value="audit"><AuditTable base={base} /></TabsContent>}
       </Tabs>
     </>
   )

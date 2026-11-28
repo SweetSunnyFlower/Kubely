@@ -249,6 +249,9 @@ func validStrategy(spec v1.ApplicationSpec) error {
 	if st == nil {
 		return nil
 	}
+	if st.TrafficRouting != nil && st.Type != v1.StrategyCanary {
+		return errors.New("strategy: trafficRouting only applies to Canary")
+	}
 	switch st.Type {
 	case "", v1.StrategyRolling:
 		if len(st.Steps) > 0 || st.AutoPromote {
@@ -279,6 +282,26 @@ func validStrategy(spec v1.ApplicationSpec) error {
 				}
 			default:
 				return fmt.Errorf("strategy: step %d: set exactly one of setWeight or pause", i)
+			}
+		}
+		if tr := st.TrafficRouting; tr != nil {
+			if spec.Port == 0 {
+				return errors.New("strategy: trafficRouting requires port")
+			}
+			switch tr.Provider {
+			case v1.TrafficNginx:
+				if spec.Ingress == nil || spec.Ingress.Host == "" {
+					return errors.New("strategy: nginx trafficRouting requires ingress.host")
+				}
+				if len(tr.Gateways)+len(tr.Hosts) > 0 {
+					return errors.New("strategy: gateways/hosts only apply to istio")
+				}
+			case v1.TrafficIstio:
+				if len(tr.Gateways) > 10 || len(tr.Hosts) > 10 {
+					return errors.New("strategy: at most 10 gateways and 10 hosts")
+				}
+			default:
+				return fmt.Errorf("strategy: trafficRouting.provider must be nginx or istio, got %q", tr.Provider)
 			}
 		}
 	default:
@@ -319,7 +342,5 @@ func (s *Server) controlRollout(c *gin.Context) {
 		abort(c, http.StatusBadGateway, err.Error())
 		return
 	}
-	s.log.Info("rollout control", "project", p.Name, "app", a.Name, "env", e.Name,
-		"action", action, "user", claimsFrom(c).Username)
 	c.Status(http.StatusNoContent)
 }

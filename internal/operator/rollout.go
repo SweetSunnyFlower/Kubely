@@ -28,6 +28,55 @@ func NewRollout(name, ns string) *unstructured.Unstructured {
 }
 
 func PreviewName(app *v1.Application) string { return app.Name + "-preview" }
+func CanaryName(app *v1.Application) string  { return app.Name + "-canary" }
+
+// VirtualServiceGVK is the Istio resource Argo shifts weights on.
+var VirtualServiceGVK = schema.GroupVersionKind{Group: "networking.istio.io", Version: "v1beta1", Kind: "VirtualService"}
+
+// trafficRouting returns the canary traffic config, or nil for replica-based canaries.
+func trafficRouting(app *v1.Application) *v1.TrafficRouting {
+	s := app.Spec.Strategy
+	if s == nil || s.Type != v1.StrategyCanary {
+		return nil
+	}
+	return s.TrafficRouting
+}
+
+// NewVirtualService builds the initial VirtualService: one HTTP route split
+// between the stable and canary Services. Argo owns the weights afterwards.
+func NewVirtualService(app *v1.Application) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(VirtualServiceGVK)
+	u.SetName(app.Name)
+	u.SetNamespace(app.Namespace)
+	u.SetLabels(labels(app))
+	tr := trafficRouting(app)
+	hosts := []any{app.Name}
+	var gws []any
+	if tr != nil {
+		for _, h := range tr.Hosts {
+			hosts = append(hosts, h)
+		}
+		for _, g := range tr.Gateways {
+			gws = append(gws, g)
+		}
+	}
+	if len(gws) > 0 {
+		gws = append(gws, "mesh")
+	}
+	dest := func(host string, w int64) any {
+		return map[string]any{"destination": map[string]any{"host": host, "port": map[string]any{"number": int64(app.Spec.Port)}}, "weight": w}
+	}
+	spec := map[string]any{
+		"hosts": hosts,
+		"http":  []any{map[string]any{"name": "primary", "route": []any{dest(app.Name, 100), dest(CanaryName(app), 0)}}},
+	}
+	if len(gws) > 0 {
+		spec["gateways"] = gws
+	}
+	u.Object["spec"] = spec
+	return u
+}
 
 func int32p(v int32) *int32 { return &v }
 
@@ -123,7 +172,27 @@ func renderStrategy(app *v1.Application) (map[string]any, error) {
 				return nil, fmt.Errorf("step %d: set exactly one of setWeight or pause", i)
 			}
 		}
-		return map[string]any{"canary": map[string]any{"steps": steps}}, nil
+		canary := map[string]any{"steps": steps}
+		if tr := s.TrafficRouting; tr != nil {
+			if app.Spec.Port == 0 {
+				return nil, fmt.Errorf("canary traffic routing requires spec.port")
+			}
+			canary["stableService"] = app.Name
+			canary["canaryService"] = CanaryName(app)
+			switch tr.Provider {
+			case v1.TrafficNginx:
+				if app.Spec.Ingress == nil || app.Spec.Ingress.Host == "" {
+					return nil, fmt.Errorf("nginx traffic routing requires spec.ingress")
+				}
+				canary["trafficRouting"] = map[string]any{"nginx": map[string]any{"stableIngress": app.Name}}
+			case v1.TrafficIstio:
+				canary["trafficRouting"] = map[string]any{"istio": map[string]any{
+					"virtualService": map[string]any{"name": app.Name, "routes": []any{"primary"}}}}
+			default:
+				return nil, fmt.Errorf("unsupported traffic provider %q", tr.Provider)
+			}
+		}
+		return map[string]any{"canary": canary}, nil
 	}
 	return nil, fmt.Errorf("unsupported strategy %q", s.Type)
 }

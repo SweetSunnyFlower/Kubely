@@ -47,6 +47,12 @@ func (in *Strategy) DeepCopy() *Strategy {
 			}
 		}
 	}
+	if in.TrafficRouting != nil {
+		tr := *in.TrafficRouting
+		tr.Gateways = append([]string(nil), in.TrafficRouting.Gateways...)
+		tr.Hosts = append([]string(nil), in.TrafficRouting.Hosts...)
+		out.TrafficRouting = &tr
+	}
 	return &out
 }
 

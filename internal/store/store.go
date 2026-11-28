@@ -55,14 +55,16 @@ type User struct {
 	PasswordHash string    `json:"-"`
 	DisplayName  string    `json:"displayName"`
 	IsAdmin      bool      `json:"isAdmin"`
+	AuthSource   string    `json:"authSource"` // local | oidc | ldap
+	Email        string    `json:"email"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
-const userCols = `id, username, password_hash, display_name, is_admin, created_at`
+const userCols = `id, username, password_hash, display_name, is_admin, auth_source, email, created_at`
 
 func scanUser(row pgx.Row) (*User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.DisplayName, &u.IsAdmin, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.DisplayName, &u.IsAdmin, &u.AuthSource, &u.Email, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -89,4 +91,23 @@ func (s *Store) CreateUser(ctx context.Context, u *User) error {
 		 VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
 		u.Username, u.PasswordHash, u.DisplayName, u.IsAdmin,
 	).Scan(&u.ID, &u.CreatedAt)
+}
+
+// UpsertExternalUser provisions or refreshes a user from an identity provider.
+// A local account with the same username is never taken over: ErrConflict.
+// Admin is granted by the IdP group but only revoked if the IdP manages admin (manageAdmin).
+func (s *Store) UpsertExternalUser(ctx context.Context, source, username, display, email string, isAdmin, manageAdmin bool) (*User, error) {
+	u, err := scanUser(s.Pool.QueryRow(ctx,
+		`INSERT INTO users (username, password_hash, display_name, is_admin, auth_source, email)
+		 VALUES ($1, '', $2, $3, $4, $5)
+		 ON CONFLICT (username) DO UPDATE SET
+		   display_name = EXCLUDED.display_name, email = EXCLUDED.email,
+		   is_admin = CASE WHEN $6 THEN EXCLUDED.is_admin ELSE users.is_admin OR EXCLUDED.is_admin END,
+		   updated_at = now()
+		 WHERE users.auth_source = EXCLUDED.auth_source
+		 RETURNING `+userCols, username, display, isAdmin, source, email, manageAdmin))
+	if errors.Is(err, ErrNotFound) {
+		return nil, ErrConflict // username exists with another auth source
+	}
+	return u, err
 }

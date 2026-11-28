@@ -1,0 +1,39 @@
+image:
+  repository: kubely/server
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+replicaCount: 1
+
+# Secrets: either let the chart create one from `secret.values`, or point to an
+# existing Secret holding the same keys (recommended for production).
+secret:
+  existingSecret: ""
+  # Required keys: KUBELY_DATABASE_URL, KUBELY_JWT_SECRET, KUBELY_ENCRYPTION_KEY.
+  # Optional: KUBELY_ADMIN_PASSWORD, KUBELY_OIDC_CLIENT_SECRET, KUBELY_LDAP_BIND_PASSWORD.
+  values: {}
+
+# Non-secret settings passed as env (KUBELY_* names, see README).
+env:
+  KUBELY_JWT_TTL: "12h"
+  KUBELY_BUILD_NAMESPACE: kubely-builds
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  host: kubely.example.com
+  tlsSecret: ""
+  annotations: {}
+
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {memory: 512Mi}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

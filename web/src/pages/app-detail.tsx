@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { BuildsPanel, releaseImage } from './builds-panel'
 import { EventsPanel, PodsPanel } from './observe-panel'
+import { MetricsPanel } from './metrics-panel'
 import { useCan } from './project-detail'
 import { Field, FormDialog, PageHeader } from '@/components/page'
 import { api, json, type Application, type AppLiveStatus, type Environment, type Project, type Release, type RolloutAction } from '@/lib/api'
@@ -103,7 +104,7 @@ function ConfigDialog({ path }: { path: string }) {
           try { body = JSON.parse(text) } catch { throw new Error('不是合法 JSON') }
           await api(path, json('PUT', body))
         }}>
-        <Field label="配置 (JSON)" hint="副本数、端口、环境变量、资源、Ingress 和发布策略。strategy.type 可选 RollingUpdate / BlueGreen（autoPromote 控制是否自动切流）/ Canary（steps 为 setWeight 或 pause，pause 不填 duration 表示等待手动推进）。蓝绿和金丝雀需要目标集群安装 Argo Rollouts。镜像在发布时指定，修改在下次发布时生效。">
+        <Field label="配置 (JSON)" hint="副本数、端口、环境变量、资源、Ingress 和发布策略。strategy.type 可选 RollingUpdate / BlueGreen（autoPromote 控制是否自动切流）/ Canary（steps 为 setWeight 或 pause，pause 不填 duration 表示等待手动推进；trafficRouting.provider 设为 nginx（需配置 ingress）或 istio（可填 gateways/hosts）可按权重精确切流，否则按 Pod 数近似）。蓝绿和金丝雀需要目标集群安装 Argo Rollouts。镜像在发布时指定，修改在下次发布时生效。">
           <Textarea className="h-72 font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
       </FormDialog>
@@ -192,9 +193,11 @@ export default function AppDetailPage() {
             <TabsList>
               <TabsTrigger value="pods">Pods</TabsTrigger>
               <TabsTrigger value="events">事件</TabsTrigger>
+              <TabsTrigger value="metrics">监控</TabsTrigger>
             </TabsList>
             <TabsContent value="pods"><PodsPanel key={env.id} envBase={envBase} canExec={canExec} /></TabsContent>
             <TabsContent value="events"><EventsPanel key={env.id} envBase={envBase} /></TabsContent>
+            <TabsContent value="metrics"><MetricsPanel key={env.id} envBase={envBase} /></TabsContent>
           </Tabs>
           <Card>
             <CardHeader><CardTitle className="text-base">发布历史</CardTitle></CardHeader>

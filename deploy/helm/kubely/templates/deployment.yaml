@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kubely.fullname" . }}
+  labels: {{- include "kubely.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels: {{- include "kubely.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "kubely.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/env: {{ .Values.env | toJson | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: server
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        ports: [{name: http, containerPort: 8080}]
+        env:
+        {{- range $k, $v := .Values.env }}
+        - {name: {{ $k }}, value: {{ $v | quote }}}
+        {{- end }}
+        envFrom: [{secretRef: {name: {{ include "kubely.secretName" . }}}}]
+        livenessProbe: {httpGet: {path: /healthz, port: http}}
+        readinessProbe: {httpGet: {path: /readyz, port: http}}
+        resources: {{- toYaml .Values.resources | nindent 10 }}
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -64,8 +64,15 @@ func (s *Server) login(c *gin.Context) {
 		s.internal(c, err)
 		return
 	}
+	// Directory users (and unknown names, when LDAP is on) go to LDAP; local
+	// passwords are only checked for local accounts.
+	if s.sso.LDAP != nil && (u == nil || u.AuthSource == "ldap") {
+		s.ldapLogin(c, req)
+		return
+	}
 	// Same response for unknown user and wrong password.
-	if u == nil || !auth.CheckPassword(u.PasswordHash, req.Password) {
+	if u == nil || u.AuthSource != "local" || !auth.CheckPassword(u.PasswordHash, req.Password) {
+		s.audit(c, "auth.login_failed", "user:"+truncate(req.Username, 64), nil, http.StatusUnauthorized)
 		abort(c, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
@@ -74,6 +81,7 @@ func (s *Server) login(c *gin.Context) {
 		s.internal(c, err)
 		return
 	}
+	s.auditAs(c, u, "auth.login", gin.H{"source": "local"})
 	c.JSON(http.StatusOK, gin.H{"token": tok, "expiresAt": exp.Format(time.RFC3339), "user": u})
 }
 

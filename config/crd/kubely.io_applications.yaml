@@ -57,6 +57,13 @@ spec:
                           type: object
                           properties:
                             duration: {type: string}
+                  trafficRouting:
+                    type: object
+                    required: [provider]
+                    properties:
+                      provider: {type: string, enum: [nginx, istio]}
+                      gateways: {type: array, maxItems: 10, items: {type: string}}
+                      hosts: {type: array, maxItems: 10, items: {type: string}}
           status:
             type: object
             x-kubernetes-preserve-unknown-fields: true

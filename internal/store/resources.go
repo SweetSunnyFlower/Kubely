@@ -64,15 +64,16 @@ type Cluster struct {
 	APIServer     string    `json:"apiServer"`
 	KubeconfigEnc []byte    `json:"-"`
 	IsBuild       bool      `json:"isBuildCluster"`
+	PrometheusURL string    `json:"prometheusUrl"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
-const clusterCols = `id, name, description, api_server, kubeconfig_enc, is_build_cluster, created_at, updated_at`
+const clusterCols = `id, name, description, api_server, kubeconfig_enc, is_build_cluster, prometheus_url, created_at, updated_at`
 
 func scanCluster(r pgx.Row) (Cluster, error) {
 	var c Cluster
-	err := r.Scan(&c.ID, &c.Name, &c.Description, &c.APIServer, &c.KubeconfigEnc, &c.IsBuild, &c.CreatedAt, &c.UpdatedAt)
+	err := r.Scan(&c.ID, &c.Name, &c.Description, &c.APIServer, &c.KubeconfigEnc, &c.IsBuild, &c.PrometheusURL, &c.CreatedAt, &c.UpdatedAt)
 	return c, mapErr(err)
 }
 
@@ -90,19 +91,19 @@ func (s *Store) GetCluster(ctx context.Context, id int64) (Cluster, error) {
 
 func (s *Store) CreateCluster(ctx context.Context, c *Cluster) error {
 	return mapErr(s.Pool.QueryRow(ctx,
-		`INSERT INTO clusters (name, description, api_server, kubeconfig_enc) VALUES ($1,$2,$3,$4)
+		`INSERT INTO clusters (name, description, api_server, kubeconfig_enc, prometheus_url) VALUES ($1,$2,$3,$4,$5)
 		 RETURNING id, created_at, updated_at`,
-		c.Name, c.Description, c.APIServer, c.KubeconfigEnc).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt))
+		c.Name, c.Description, c.APIServer, c.KubeconfigEnc, c.PrometheusURL).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt))
 }
 
 // UpdateCluster updates metadata; kubeconfig is replaced only when KubeconfigEnc is non-nil.
 func (s *Store) UpdateCluster(ctx context.Context, c *Cluster) error {
 	return execOne(ctx, s,
-		`UPDATE clusters SET name=$2, description=$3,
+		`UPDATE clusters SET name=$2, description=$3, prometheus_url=$6,
 		   api_server = CASE WHEN $4::bytea IS NULL THEN api_server ELSE $5 END,
 		   kubeconfig_enc = COALESCE($4, kubeconfig_enc), updated_at = now()
 		 WHERE id = $1`,
-		c.ID, c.Name, c.Description, c.KubeconfigEnc, c.APIServer)
+		c.ID, c.Name, c.Description, c.KubeconfigEnc, c.APIServer, c.PrometheusURL)
 }
 
 // SetBuildCluster marks id as the single build cluster (0 clears it).

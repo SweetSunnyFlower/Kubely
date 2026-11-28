@@ -8,6 +8,7 @@ import (
 	"github.com/caarlos0/env/v11"
 
 	"github.com/kubely/kubely/internal/api"
+	"github.com/kubely/kubely/internal/sso"
 )
 
 type Config struct {
@@ -24,6 +25,13 @@ type Config struct {
 	AdminPassword string `env:"KUBELY_ADMIN_PASSWORD"`
 
 	Build api.BuildConfig
+	// Directory holding the built web UI (web/dist). Empty: API only.
+	WebDir string `env:"KUBELY_WEB_DIR"`
+
+	OIDC sso.OIDCConfig
+	LDAP sso.LDAPConfig
+	// When true, IdP admin-group membership also revokes platform admin on login.
+	SSOManageAdmin bool `env:"KUBELY_SSO_MANAGE_ADMIN"`
 }
 
 func Load() (*Config, error) {

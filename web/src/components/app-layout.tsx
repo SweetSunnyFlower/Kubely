@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/lib/auth'
@@ -10,6 +11,7 @@ const nav = [
   { to: '/releases', label: '发布' },
   { to: '/clusters', label: '集群' },
   { to: '/integrations', label: '集成' },
+  { to: '/audit', label: '审计', admin: true },
 ]
 
 export default function AppLayout() {
@@ -24,7 +26,7 @@ export default function AppLayout() {
       <aside className="flex w-56 flex-col border-r bg-sidebar p-4">
         <div className="mb-6 px-2 text-lg font-semibold">Kubely</div>
         <nav className="flex flex-col gap-1">
-          {nav.map((n) => (
+          {nav.filter((n) => !n.admin || user.isAdmin).map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end}
               className={({ isActive }) => cn(
                 'rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent',
@@ -40,7 +42,7 @@ export default function AppLayout() {
           <span className="text-sm text-muted-foreground">{user.displayName || user.username}</span>
           <Button variant="outline" size="sm" onClick={logout}>退出</Button>
         </header>
-        <main className="flex-1 p-6"><Outlet /></main>
+        <main className="flex-1 p-6"><Suspense fallback={<div className="text-sm text-muted-foreground">加载中…</div>}><Outlet /></Suspense></main>
       </div>
     </div>
   )

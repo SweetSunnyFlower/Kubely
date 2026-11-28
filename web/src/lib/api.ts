@@ -37,6 +37,28 @@ export interface User {
   username: string
   displayName: string
   isAdmin: boolean
+  authSource?: 'local' | 'ldap' | 'oidc'
+  email?: string
+  createdAt: string
+}
+
+export interface AuthMethods {
+  local: boolean
+  ldap: boolean
+  oidc?: { name: string }
+}
+
+export interface AuditLog {
+  id: number
+  userId?: number
+  username: string
+  projectId?: number
+  projectName?: string
+  action: string
+  target: string
+  detail?: Record<string, unknown>
+  status: number
+  ip: string
   createdAt: string
 }
 
@@ -48,6 +70,7 @@ export interface Cluster {
   description: string
   apiServer: string
   isBuildCluster: boolean
+  prometheusUrl?: string
   createdAt: string
 }
 

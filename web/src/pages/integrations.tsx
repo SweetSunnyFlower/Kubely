@@ -16,7 +16,10 @@ const templates: Record<string, object> = {
   harbor: { url: 'https://harbor.example.com', username: 'robot$kubely', password: '' },
   gitlab: { url: 'https://gitlab.example.com', token: '', webhookSecret: '' },
   github: { url: 'https://api.github.com', token: '', webhookSecret: '' }, // GHE: https://<host>/api/v3
-  gitea: { url: 'https://gitea.example.com', token: '', webhookSecret: '' },
+  gitea: { url: 'https://gitea.example.com', username: '', token: '', webhookSecret: '' },
+  registry: { url: 'https://registry.example.com', username: '', password: '' },
+  acr: { url: 'https://myregistry.azurecr.io', username: '', password: '' },
+  ecr: { registry: '123456789012.dkr.ecr.us-east-1.amazonaws.com', accessKeyId: '', secretAccessKey: '' },
 }
 const tmpl = (p: string) => JSON.stringify(templates[p] ?? {}, null, 2)
 

@@ -2,6 +2,8 @@
 package auth
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"strconv"
 	"time"
@@ -66,4 +68,12 @@ func HashPassword(pw string) (string, error) {
 
 func CheckPassword(hash, pw string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
+}
+
+// MAC returns an HMAC-SHA256 of data keyed by the token secret, domain-separated by purpose.
+func (m *TokenManager) MAC(purpose string, data []byte) []byte {
+	h := hmac.New(sha256.New, m.secret)
+	h.Write([]byte(purpose + "\x00"))
+	h.Write(data)
+	return h.Sum(nil)
 }

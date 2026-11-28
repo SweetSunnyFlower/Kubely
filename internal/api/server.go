@@ -23,6 +23,8 @@ type Server struct {
 	clusters     *cluster.Manager
 	integrations *integration.Service
 	buildCfg     BuildConfig
+	sso          SSO
+	webDir       string
 	log          *slog.Logger
 }
 
@@ -38,6 +40,7 @@ func (s *Server) Handler() http.Handler {
 	r := gin.New()
 	r.Use(gin.Recovery(), s.accessLog)
 
+	s.mountWeb(r)
 	r.GET("/healthz", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 	r.GET("/readyz", func(c *gin.Context) {
 		if err := s.store.Pool.Ping(c); err != nil {
@@ -49,9 +52,12 @@ func (s *Server) Handler() http.Handler {
 
 	v1 := r.Group("/api/v1")
 	v1.POST("/auth/login", s.login)
+	v1.GET("/auth/methods", s.authMethods)
+	v1.GET("/auth/oidc/login", s.oidcLogin)
+	v1.GET("/auth/oidc/callback", s.oidcCallback)
 	v1.POST("/webhooks/git/:id", s.gitWebhook)
 
-	authed := v1.Group("", s.requireAuth)
+	authed := v1.Group("", s.requireAuth, s.auditMiddleware)
 	authed.GET("/auth/me", s.me)
 	authed.GET("/providers", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"git": gitp.Providers(), "registry": registry.Providers()})
@@ -72,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	admin.PUT("/integrations/:id", s.updateIntegration)
 	admin.DELETE("/integrations/:id", s.deleteIntegration)
 	admin.POST("/integrations/:id/test", s.testIntegration)
+	admin.GET("/audit", s.listAudit)
 
 	// Projects, scoped by membership role.
 	authed.GET("/projects", s.listProjects)
@@ -87,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	view.GET("/members", s.listMembers)
 	own.PUT("/members", s.putMember)
 	own.DELETE("/members/:user", s.removeMember)
+	own.GET("/audit", s.listAudit)
 
 	view.GET("/environments", s.listEnvironments)
 	own.POST("/environments", s.createEnvironment)
@@ -117,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	// Observability.
 	view.GET("/apps/:app/environments/:env/pods", s.listPods)
 	view.GET("/apps/:app/environments/:env/events", s.listEvents)
+	view.GET("/apps/:app/environments/:env/metrics", s.appMetrics)
 	view.GET("/apps/:app/environments/:env/pods/:pod/logs", s.podLogs)
 	dev.GET("/apps/:app/environments/:env/pods/:pod/exec", s.podExec)
 

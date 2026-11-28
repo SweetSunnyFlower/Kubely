@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +17,20 @@ type clusterReq struct {
 	Name        string `json:"name" binding:"required"`
 	Description string `json:"description"`
 	Kubeconfig  string `json:"kubeconfig"` // required on create; optional on update
+	// PrometheusURL is reached from kubely-server, e.g. http://prometheus.example.com
+	PrometheusURL string `json:"prometheusUrl"`
+}
+
+func validPromURL(c *gin.Context, raw string) bool {
+	if raw == "" {
+		return true
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		abort(c, http.StatusBadRequest, "prometheusUrl must be an http(s) URL without credentials")
+		return false
+	}
+	return true
 }
 
 func (s *Server) listClusters(c *gin.Context) {
@@ -56,11 +71,15 @@ func (s *Server) createCluster(c *gin.Context) {
 		abort(c, http.StatusBadRequest, "valid name and kubeconfig are required")
 		return
 	}
+	if !validPromURL(c, req.PrometheusURL) {
+		return
+	}
 	enc, host, ok := s.sealKubeconfig(c, req.Kubeconfig)
 	if !ok {
 		return
 	}
-	cl := store.Cluster{Name: req.Name, Description: req.Description, APIServer: host, KubeconfigEnc: enc}
+	cl := store.Cluster{Name: req.Name, Description: req.Description, APIServer: host, KubeconfigEnc: enc,
+		PrometheusURL: req.PrometheusURL}
 	if s.storeErr(c, s.store.CreateCluster(c, &cl)) {
 		return
 	}
@@ -80,7 +99,10 @@ func (s *Server) updateCluster(c *gin.Context) {
 		abort(c, http.StatusBadRequest, "invalid name")
 		return
 	}
-	cl := store.Cluster{ID: id, Name: req.Name, Description: req.Description}
+	if !validPromURL(c, req.PrometheusURL) {
+		return
+	}
+	cl := store.Cluster{ID: id, Name: req.Name, Description: req.Description, PrometheusURL: req.PrometheusURL}
 	if req.Kubeconfig != "" {
 		if cl.KubeconfigEnc, cl.APIServer, ok = s.sealKubeconfig(c, req.Kubeconfig); !ok {
 			return
