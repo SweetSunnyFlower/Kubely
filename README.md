@@ -1,0 +1,62 @@
+# Kubely
+
+基于 Kubernetes 的团队内部 DevOps / 应用发布平台：多集群、多环境、RBAC，覆盖从代码构建到发布、渐进式交付和运行时观测。
+
+## 架构
+
+| 组件 | 技术 | 说明 |
+| --- | --- | --- |
+| kubely-server | Go, Gin, client-go, pgx/PostgreSQL | API、权限、构建调度、发布记录；向目标集群写 `Application` CR |
+| kubely-operator | controller-runtime | 部署在每个目标集群，把 `kubely.io/v1alpha1 Application` 转成 Deployment / Argo Rollout、Service、Ingress |
+| web | React, TypeScript, shadcn (Base UI), Tailwind, xterm.js | 管理控制台 |
+
+发布是声明式的：server 通过 server-side apply 写入 Application CR，operator 负责收敛并回写状态。发布历史不可变，回滚会新建一个复制旧版本 spec 的发布。
+
+## 快速开始
+
+```bash
+docker compose up -d                     # PostgreSQL 16, Redis 7
+export KUBELY_JWT_SECRET=$(openssl rand -hex 32)
+export KUBELY_ENCRYPTION_KEY=$(openssl rand -hex 32)   # 丢失后已存储的凭据无法解密
+export KUBELY_ADMIN_PASSWORD=change-me   # 首次启动时创建 admin
+make server                              # 启动 API（:8080，自动执行数据库迁移）
+make web                                 # 启动前端开发服务器（代理 /api 到 :8080）
+
+# 目标集群
+make install-crd
+kubectl apply -f config/operator/operator.yaml
+```
+
+其他环境变量：`KUBELY_HTTP_ADDR`、`KUBELY_DATABASE_URL`、`KUBELY_JWT_TTL`、`KUBELY_ADMIN_USERNAME`、`KUBELY_BUILD_NAMESPACE`、`KUBELY_BUILD_GIT_IMAGE`、`KUBELY_BUILD_KANIKO_IMAGE`。
+
+目标集群的可选依赖：Tekton Pipelines（构建集群）、Argo Rollouts（蓝绿 / 金丝雀）、metrics-server（CPU / 内存）。
+
+常用命令：`make build`、`make vet`、`make test`、`make web-build`、`make build-operator`。
+
+## 计划
+
+### 已完成（第一期）
+
+- [x] **基础**：本地账号 + JWT 登录，bcrypt 密码；kubeconfig 与集成凭据 AES-256-GCM 加密存储；goose 迁移内嵌
+- [x] **多集群**：接入集群时校验连通性，拒绝 exec / auth-provider 插件型 kubeconfig；客户端缓存；可指定构建集群
+- [x] **项目与 RBAC**：项目成员角色 owner / developer / viewer，管理员拥有全部权限；受保护环境的发布和配置修改仅限 owner；非成员返回 404
+- [x] **集成抽象**：Git 与镜像仓库 Provider 注册机制，已实现 GitHub、Harbor
+- [x] **应用与发布**：每个环境独立的部署配置；按镜像或标签发布（标签经镜像仓库校验）；发布历史与回滚
+- [x] **Operator**：Application CRD，生成 Deployment / Service / Ingress，回写状态
+- [x] **CI 构建**：Tekton TaskRun（git clone + Kaniko），手动触发或 GitHub Webhook（HMAC 校验），实时构建日志，一键发布构建产物
+- [x] **发布策略**：基于 Argo Rollouts 的蓝绿（预览 Service，自动或手动切流）和金丝雀（自定义步骤）；推进、全量、中止、重试；策略切换不断流
+- [x] **可观测**：Pod 列表（状态、重启原因、CPU / 内存）、实时日志与重启前日志、Web 终端（WebSocket exec，受权限控制并记录日志）、事件
+- [x] 单元测试：provider、构建、operator、rollout、发布与策略校验、观测
+
+### 未完成
+
+- [ ] **端到端验证**：尚未在真实数据库 + 集群（kind）+ Tekton + Argo Rollouts 上联调
+- [ ] **审计**：发布、推进 / 中止、终端会话等操作目前只写服务端日志，需要审计表与审计页面
+- [ ] **构建集群 RBAC**：`operator.yaml` 中补充 `kubely-builds` 命名空间的 taskruns、secrets、pods/log 权限
+- [ ] **更多 Git Provider**：GitLab、Gitea 等
+- [ ] **更多镜像仓库**：如 ACR / ECR / 通用 Registry v2
+- [ ] **单点登录**：OIDC / LDAP
+- [ ] **金丝雀精确流量**：接入 nginx / Istio 流量路由（当前按副本比例分流）
+- [ ] **监控指标**：Prometheus 时序指标与图表（当前仅 metrics-server 瞬时值）
+- [ ] **前端优化**：路由级代码分割（当前 bundle 约 860 kB）
+- [ ] **部署交付**：kubely-server 镜像与 Helm Chart

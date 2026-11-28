@@ -1,0 +1,62 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: applications.kubely.io
+spec:
+  group: kubely.io
+  names: {kind: Application, listKind: ApplicationList, plural: applications, singular: application, shortNames: [kapp]}
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources: {status: {}}
+    additionalPrinterColumns:
+    - {name: Image, type: string, jsonPath: .spec.image}
+    - {name: Release, type: integer, jsonPath: .status.release}
+    - {name: Ready, type: integer, jsonPath: .status.readyReplicas}
+    - {name: Strategy, type: string, jsonPath: .spec.strategy.type}
+    - {name: Phase, type: string, jsonPath: .status.phase}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: [image]
+            properties:
+              image: {type: string, minLength: 1}
+              replicas: {type: integer, format: int32, minimum: 0}
+              port: {type: integer, format: int32, minimum: 0, maximum: 65535}
+              release: {type: integer, format: int64}
+              env:
+                type: array
+                items: {type: object, x-kubernetes-preserve-unknown-fields: true}
+              resources: {type: object, x-kubernetes-preserve-unknown-fields: true}
+              ingress:
+                type: object
+                required: [host]
+                properties:
+                  host: {type: string}
+                  path: {type: string}
+                  className: {type: string}
+                  tlsSecret: {type: string}
+              strategy:
+                type: object
+                properties:
+                  type: {type: string, enum: [RollingUpdate, BlueGreen, Canary]}
+                  autoPromote: {type: boolean}
+                  steps:
+                    type: array
+                    maxItems: 20
+                    items:
+                      type: object
+                      properties:
+                        setWeight: {type: integer, format: int32, minimum: 0, maximum: 100}
+                        pause:
+                          type: object
+                          properties:
+                            duration: {type: string}
+          status:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true
